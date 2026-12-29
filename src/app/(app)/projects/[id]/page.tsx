@@ -203,8 +203,32 @@ export default function ProjectDetailPage() {
   }, [projectId, search, statusFilter, assigneeFilter]);
 
   useEffect(() => {
-    fetchProject();
-  }, [fetchProject]);
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/projects/${projectId}`, {
+          cache: "no-store",
+        });
+        const data = await res.json();
+        if (!active) return;
+        if (!res.ok) {
+          throw new Error(data.error ?? "Gagal memuat detail project");
+        }
+        setProject(data.project);
+        setIsOwnerOrAdmin(Boolean(data.isOwnerOrAdmin));
+      } catch (err) {
+        if (!active) return;
+        setError(
+          err instanceof Error ? err.message : "Gagal memuat detail project"
+        );
+      } finally {
+        if (active) setIsLoadingProject(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
 
   useEffect(() => {
     const timer = setTimeout(() => {

@@ -46,6 +46,7 @@ next-env.d.ts
 
 !.env.example
 .windsurf/
+.github/modernize/
 skills-lock.json
 /uploads/*
 !/uploads/.gitkeep

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
@@ -34,6 +34,28 @@ type QuickProject = {
 };
 
 const STORAGE_KEY = "tasky:sidebar-collapsed";
+const STORAGE_EVENT = "tasky:sidebar-storage";
+
+function subscribeSidebarState(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener(STORAGE_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(STORAGE_EVENT, callback);
+  };
+}
+
+function getSidebarCollapsedSnapshot(): boolean {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function getSidebarServerSnapshot(): boolean {
+  return false;
+}
 
 function getInitials(name: string | null, email: string): string {
   const source = (name || email).trim();
@@ -46,29 +68,22 @@ function getInitials(name: string | null, email: string): string {
 
 export function AppSidebar({ user }: AppSidebarProps) {
   const pathname = usePathname();
-  const [collapsed, setCollapsed] = useState(false);
+  const collapsed = useSyncExternalStore(
+    subscribeSidebarState,
+    getSidebarCollapsedSnapshot,
+    getSidebarServerSnapshot
+  );
   const [mobileOpen, setMobileOpen] = useState(false);
   const [projects, setProjects] = useState<QuickProject[]>([]);
 
-  useEffect(() => {
+  const toggleCollapsed = useCallback(() => {
     try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved === "1") setCollapsed(true);
+      const next = window.localStorage.getItem(STORAGE_KEY) !== "1";
+      window.localStorage.setItem(STORAGE_KEY, next ? "1" : "0");
+      window.dispatchEvent(new Event(STORAGE_EVENT));
     } catch {
       // Abaikan jika storage tidak tersedia
     }
-  }, []);
-
-  const toggleCollapsed = useCallback(() => {
-    setCollapsed((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(STORAGE_KEY, next ? "1" : "0");
-      } catch {
-        // Abaikan jika storage tidak tersedia
-      }
-      return next;
-    });
   }, []);
 
   useEffect(() => {
@@ -87,29 +102,32 @@ export function AppSidebar({ user }: AppSidebarProps) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [toggleCollapsed, mobileOpen]);
 
-  const loadQuickProjects = useCallback(async () => {
-    try {
-      const res = await fetch("/api/projects", { cache: "no-store" });
-      if (!res.ok) return;
-      const data = await res.json();
-      setProjects(data.projects ?? []);
-    } catch {
-      // Abaikan jika gagal memuat daftar pintasan
-    }
-  }, []);
-
   useEffect(() => {
-    loadQuickProjects();
+    let active = true;
+    async function fetchQuickProjects() {
+      try {
+        const res = await fetch("/api/projects", { cache: "no-store" });
+        if (!res.ok || !active) return;
+        const data = await res.json();
+        if (active) setProjects(data.projects ?? []);
+      } catch {
+        // Abaikan jika gagal memuat daftar pintasan
+      }
+    }
+
+    void fetchQuickProjects();
     function handleProjectsChanged() {
-      loadQuickProjects();
+      void fetchQuickProjects();
     }
     window.addEventListener("tasky:projects-changed", handleProjectsChanged);
-    return () =>
+    return () => {
+      active = false;
       window.removeEventListener(
         "tasky:projects-changed",
         handleProjectsChanged
       );
-  }, [loadQuickProjects]);
+    };
+  }, []);
 
   const navItems = [
     {
