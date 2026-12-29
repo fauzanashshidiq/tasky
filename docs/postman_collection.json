@@ -1,0 +1,384 @@
+{
+  "info": {
+    "_postman_id": "8e7c9f62-3b54-4a12-9d40-7b31a5f40e91",
+    "name": "Tasky - Project & Task Management API",
+    "description": "Koleksi lengkap endpoint REST API Tasky (Next.js App Router + PostgreSQL + Prisma v7 + Auth.js v5). Seluruh endpoint privat menggunakan session cookie httpOnly dari Auth.js.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "projectId",
+      "value": "seed-project-web",
+      "type": "string"
+    },
+    {
+      "key": "taskId",
+      "value": "seed-task-3",
+      "type": "string"
+    },
+    {
+      "key": "attachmentId",
+      "value": "replace-with-attachment-id",
+      "type": "string"
+    },
+    {
+      "key": "userId",
+      "value": "replace-with-user-id",
+      "type": "string"
+    },
+    {
+      "key": "csrfToken",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Authentication",
+      "item": [
+        {
+          "name": "Register Member",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Rina Putri\",\n  \"email\": \"rina@tasky.dev\",\n  \"password\": \"Password123!\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/register",
+            "description": "Mendaftarkan akun baru dengan role default MEMBER dan password di-hash menggunakan bcrypt."
+          }
+        },
+        {
+          "name": "Get Auth.js CSRF Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.csrfToken) {",
+                  "  pm.collectionVariables.set('csrfToken', json.csrfToken);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/auth/csrf",
+            "description": "Mengambil csrfToken dan menyimpan otomatis ke collection variable {{csrfToken}} untuk login Credentials di Postman."
+          }
+        },
+        {
+          "name": "Login (Credentials - Save httpOnly Cookie)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "csrfToken",
+                  "value": "{{csrfToken}}",
+                  "type": "text"
+                },
+                { "key": "email", "value": "alice@tasky.dev", "type": "text" },
+                { "key": "password", "value": "Password123!", "type": "text" },
+                { "key": "json", "value": "true", "type": "text" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/auth/callback/credentials",
+            "description": "Jalankan 'Get Auth.js CSRF Token' terlebih dahulu, lalu jalankan request ini. Cookie httpOnly session otomatis tersimpan di Postman Cookie Jar."
+          }
+        },
+        {
+          "name": "Get Current Session",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/auth/session",
+            "description": "Melihat data session aktif (id, name, email, role)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Projects",
+      "item": [
+        {
+          "name": "List Projects",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/projects",
+            "description": "Member hanya melihat project yang dimiliki atau diikuti; Admin melihat seluruh project."
+          }
+        },
+        {
+          "name": "Create Project",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Q3 Marketing Portal\",\n  \"description\": \"Pengembangan microsite kampanye Q3.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/projects",
+            "description": "Membuat project baru. Pembuat otomatis menjadi owner sekaligus anggota project."
+          }
+        },
+        {
+          "name": "Get Project Detail",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/projects/{{projectId}}",
+            "description": "Mengambil detail project beserta owner dan daftar anggota. Hanya dapat diakses anggota project atau Admin."
+          }
+        },
+        {
+          "name": "Update Project (Owner / Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Website Redesign v2\",\n  \"description\": \"Pembaruan deskripsi project.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/projects/{{projectId}}",
+            "description": "Memperbarui nama atau deskripsi project (khusus Owner project atau Admin)."
+          }
+        },
+        {
+          "name": "Delete Project (Owner / Admin)",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/projects/{{projectId}}",
+            "description": "Menghapus project beserta seluruh task dan file fisik attachment terkait (khusus Owner project atau Admin)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Project Members",
+      "item": [
+        {
+          "name": "Add Member by Email (Owner / Admin)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"budi@tasky.dev\"\n}"
+            },
+            "url": "{{baseUrl}}/api/projects/{{projectId}}/members",
+            "description": "Menambahkan user terdaftar ke dalam project berdasarkan alamat email (khusus Owner project atau Admin)."
+          }
+        },
+        {
+          "name": "Remove Member (Owner / Admin)",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/projects/{{projectId}}/members?userId={{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "projects", "{{projectId}}", "members"],
+              "query": [{ "key": "userId", "value": "{{userId}}" }]
+            },
+            "description": "Mengeluarkan anggota dari project. Owner tidak dapat dikeluarkan dari project miliknya sendiri."
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Tasks",
+      "item": [
+        {
+          "name": "List, Search & Filter Tasks",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/projects/{{projectId}}/tasks?search=&status=TODO&assigneeId=",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "projects", "{{projectId}}", "tasks"],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Cari di title atau description"
+                },
+                {
+                  "key": "status",
+                  "value": "TODO",
+                  "description": "TODO | IN_PROGRESS | DONE"
+                },
+                {
+                  "key": "assigneeId",
+                  "value": "",
+                  "description": "Filter ID anggota project"
+                },
+                {
+                  "key": "priority",
+                  "value": "",
+                  "disabled": true,
+                  "description": "LOW | MEDIUM | HIGH"
+                }
+              ]
+            },
+            "description": "Mengambil daftar task dalam project dengan dukungan pencarian dan filter status/assignee/prioritas."
+          }
+        },
+        {
+          "name": "Create Task (JSON)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Audit kontras komponen form\",\n  \"description\": \"Pastikan seluruh input memenuhi standar WCAG AA.\",\n  \"assigneeId\": \"{{userId}}\",\n  \"dueDate\": \"2027-01-15\",\n  \"priority\": \"HIGH\"\n}"
+            },
+            "url": "{{baseUrl}}/api/projects/{{projectId}}/tasks",
+            "description": "Membuat task baru (status awal otomatis TODO). Validasi server: assigneeId wajib anggota project, dueDate minimal hari ini."
+          }
+        },
+        {
+          "name": "Create Task with Attachment (Multipart)",
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "title",
+                  "value": "Review dokumen spesifikasi",
+                  "type": "text"
+                },
+                {
+                  "key": "description",
+                  "value": "Periksa lampiran PDF spesifikasi teknis.",
+                  "type": "text"
+                },
+                { "key": "assigneeId", "value": "{{userId}}", "type": "text" },
+                { "key": "dueDate", "value": "2027-01-20", "type": "text" },
+                { "key": "priority", "value": "MEDIUM", "type": "text" },
+                { "key": "attachment", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/projects/{{projectId}}/tasks",
+            "description": "Membuat task sekaligus mengunggah file lampiran opsional (PDF/PNG/JPG/DOCX, maks 2 MB)."
+          }
+        },
+        {
+          "name": "Get Task Detail",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "Update Task / Move Status Sequentially",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"IN_PROGRESS\"\n}"
+            },
+            "url": "{{baseUrl}}/api/tasks/{{taskId}}",
+            "description": "Memperbarui detail atau status task. Transisi status hanya boleh berurutan 1 langkah (TODO <-> IN_PROGRESS <-> DONE); loncat TODO -> DONE ditolak dengan HTTP 400."
+          }
+        },
+        {
+          "name": "Delete Task",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/tasks/{{taskId}}",
+            "description": "Menghapus task beserta file fisik attachment di penyimpanan privat."
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Attachments",
+      "item": [
+        {
+          "name": "Upload Attachment to Task",
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "",
+                  "description": "PDF, PNG, JPG, atau DOCX (maks 2 MB)"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/tasks/{{taskId}}/attachments",
+            "description": "Validasi server memeriksa ukuran (<= 2 MB), ekstensi, MIME type, dan magic bytes biner file sebelum disimpan ke folder privat uploads/."
+          }
+        },
+        {
+          "name": "Download Attachment (Protected)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/attachments/{{attachmentId}}",
+            "description": "Mengunduh file lampiran. Server memverifikasi keanggotaan project (atau role ADMIN); non-anggota ditolak dengan HTTP 403."
+          }
+        },
+        {
+          "name": "Delete Attachment",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/attachments/{{attachmentId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Admin - User Management",
+      "item": [
+        {
+          "name": "List All Users (Admin Only)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/admin/users",
+            "description": "Mengambil daftar seluruh user beserta statistik project dan task (khusus role ADMIN)."
+          }
+        },
+        {
+          "name": "Update User Role (Admin Only)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"ADMIN\"\n}"
+            },
+            "url": "{{baseUrl}}/api/admin/users/{{userId}}",
+            "description": "Mengubah role user menjadi MEMBER atau ADMIN. Admin dicegah menurunkan role akunnya sendiri."
+          }
+        },
+        {
+          "name": "Delete User (Admin Only)",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/admin/users/{{userId}}",
+            "description": "Menghapus user dari sistem. Admin dicegah menghapus akunnya sendiri."
+          }
+        }
+      ]
+    }
+  ]
+}
