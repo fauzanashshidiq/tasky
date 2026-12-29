@@ -53,6 +53,15 @@ type ProjectItem = {
   };
 };
 
+function getInitials(name: string | null, email: string): string {
+  const source = (name || email).trim();
+  const parts = source.split(/\s+/);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase();
+}
+
 export default function DashboardPage() {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -75,9 +84,7 @@ export default function DashboardPage() {
       setProjects(data.projects ?? []);
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Terjadi kesalahan saat memuat data",
+        err instanceof Error ? err.message : "Terjadi kesalahan saat memuat data"
       );
     } finally {
       setIsLoading(false);
@@ -101,15 +108,16 @@ export default function DashboardPage() {
 
       if (!res.ok) {
         toast.error(
-          data.details?.[0]?.message ?? data.error ?? "Gagal membuat project",
+          data.details?.[0]?.message ?? data.error ?? "Gagal membuat project"
         );
         return;
       }
 
-      toast.success(`Project "${data.project.name}" berhasil dibuat!`);
+      toast.success(`Project "${data.project.name}" dibuat`);
       setName("");
       setDescription("");
       setCreateOpen(false);
+      window.dispatchEvent(new Event("tasky:projects-changed"));
       await fetchProjects();
     } catch {
       toast.error("Terjadi kesalahan jaringan");
@@ -118,23 +126,67 @@ export default function DashboardPage() {
     }
   }
 
+  const totalTasks = projects.reduce((sum, p) => sum + p._count.tasks, 0);
+  const totalMemberships = projects.reduce((sum, p) => sum + p._count.members, 0);
+
   return (
-    <div className="space-y-6">
+    <div className="t-panel-in space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">
+          <h1 className="text-2xl font-bold tracking-tight text-balance">
             Dashboard Project
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground text-pretty">
             Kelola proyek, anggota tim, dan progres tugas Anda di satu tempat.
           </p>
         </div>
 
-        <Button onClick={() => setCreateOpen(true)}>
-          <Plus className="size-4" />
+        <Button className="t-pressable" onClick={() => setCreateOpen(true)}>
+          <Plus className="size-4" strokeWidth={2} />
           Buat Project
         </Button>
       </div>
+
+      {/* Ringkasan Statistik */}
+      {!isLoading && !error && projects.length > 0 && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="t-surface flex items-center gap-3 rounded-xl border bg-card p-4">
+            <div className="flex size-10 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+              <FolderKanban className="size-5" strokeWidth={1.75} />
+            </div>
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">
+                Total Project
+              </p>
+              <p className="text-xl font-bold tabular-nums">{projects.length}</p>
+            </div>
+          </div>
+
+          <div className="t-surface flex items-center gap-3 rounded-xl border bg-card p-4">
+            <div className="flex size-10 items-center justify-center rounded-lg bg-status-progress-bg text-status-progress">
+              <ListTodo className="size-5" strokeWidth={1.75} />
+            </div>
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">
+                Total Task
+              </p>
+              <p className="text-xl font-bold tabular-nums">{totalTasks}</p>
+            </div>
+          </div>
+
+          <div className="t-surface flex items-center gap-3 rounded-xl border bg-card p-4">
+            <div className="flex size-10 items-center justify-center rounded-lg bg-status-done-bg text-status-done">
+              <Users className="size-5" strokeWidth={1.75} />
+            </div>
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">
+                Total Keanggotaan
+              </p>
+              <p className="text-xl font-bold tabular-nums">{totalMemberships}</p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Loading State */}
       {isLoading && (
@@ -172,18 +224,18 @@ export default function DashboardPage() {
 
       {/* Empty State */}
       {!isLoading && !error && projects.length === 0 && (
-        <Card>
+        <Card className="t-surface">
           <CardContent className="flex flex-col items-center gap-3 py-14 text-center">
-            <div className="flex size-12 items-center justify-center rounded-full bg-muted">
-              <FolderKanban className="size-6 text-muted-foreground" />
+            <div className="flex size-12 items-center justify-center rounded-xl bg-accent text-accent-foreground">
+              <FolderKanban className="size-6" />
             </div>
             <div className="space-y-1">
-              <p className="font-medium">Belum ada project</p>
+              <p className="font-semibold">Belum ada project</p>
               <p className="text-sm text-muted-foreground">
                 Buat project pertamamu untuk mulai menambahkan anggota dan task.
               </p>
             </div>
-            <Button onClick={() => setCreateOpen(true)}>
+            <Button className="t-pressable" onClick={() => setCreateOpen(true)}>
               <Plus className="size-4" />
               Buat Project Pertama
             </Button>
@@ -197,39 +249,50 @@ export default function DashboardPage() {
           {projects.map((project) => (
             <Card
               key={project.id}
-              className="flex flex-col justify-between transition-shadow hover:shadow-md"
+              className="t-surface t-card-interactive flex flex-col justify-between bg-card"
             >
               <CardHeader>
                 <div className="flex items-start justify-between gap-2">
-                  <CardTitle className="line-clamp-1 text-base">
+                  <CardTitle
+                    className="min-w-0 line-clamp-1 text-base tracking-tight"
+                    title={project.name}
+                  >
                     {project.name}
                   </CardTitle>
-                  <Badge variant="outline" className="shrink-0 text-xs">
+                  <Badge
+                    variant="secondary"
+                    className="shrink-0 text-[11px] font-normal tabular-nums"
+                  >
                     {format(new Date(project.createdAt), "d MMM yyyy", {
                       locale: idLocale,
                     })}
                   </Badge>
                 </div>
-                <CardDescription className="line-clamp-2 min-h-[2.5rem]">
+                <CardDescription className="line-clamp-2 min-h-[2.5rem] leading-relaxed">
                   {project.description || "Tidak ada deskripsi project."}
                 </CardDescription>
               </CardHeader>
 
               <CardContent className="space-y-3">
-                <div className="text-xs text-muted-foreground">
-                  Owner:{" "}
-                  <span className="font-medium text-foreground">
-                    {project.owner.name ?? project.owner.email}
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent text-[10px] font-semibold text-accent-foreground">
+                    {getInitials(project.owner.name, project.owner.email)}
+                  </span>
+                  <span className="truncate">
+                    Owner:{" "}
+                    <span className="font-medium text-foreground">
+                      {project.owner.name ?? project.owner.email}
+                    </span>
                   </span>
                 </div>
 
-                <div className="flex items-center gap-4 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1">
-                    <Users className="size-3.5" />
+                <div className="flex items-center gap-4 text-xs text-muted-foreground tabular-nums">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Users className="size-3.5" strokeWidth={1.75} />
                     {project._count.members} anggota
                   </span>
-                  <span className="inline-flex items-center gap-1">
-                    <ListTodo className="size-3.5" />
+                  <span className="inline-flex items-center gap-1.5">
+                    <ListTodo className="size-3.5" strokeWidth={1.75} />
                     {project._count.tasks} task
                   </span>
                 </div>
@@ -238,10 +301,10 @@ export default function DashboardPage() {
               <CardFooter className="border-t pt-3">
                 <Link
                   href={`/projects/${project.id}`}
-                  className="inline-flex w-full items-center justify-between text-sm font-medium text-primary hover:underline"
+                  className="t-arrow-nudge inline-flex w-full items-center justify-between text-sm font-medium text-primary hover:underline"
                 >
                   <span>Buka Project</span>
-                  <ArrowRight className="size-4" />
+                  <ArrowRight className="t-arrow-right size-4" />
                 </Link>
               </CardFooter>
             </Card>
@@ -251,7 +314,7 @@ export default function DashboardPage() {
 
       {/* Modal Buat Project */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="overscroll-contain sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Buat Project Baru</DialogTitle>
             <DialogDescription>
@@ -292,10 +355,12 @@ export default function DashboardPage() {
               >
                 Batal
               </Button>
-              <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting && (
-                  <Loader2 className="mr-2 size-4 animate-spin" />
-                )}
+              <Button
+                type="submit"
+                className="t-pressable"
+                disabled={isSubmitting}
+              >
+                {isSubmitting && <Loader2 className="mr-2 size-4 animate-spin" />}
                 Simpan Project
               </Button>
             </DialogFooter>

@@ -19,6 +19,12 @@ import {
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 
+const DEMO_ACCOUNTS = [
+  { label: "Admin", email: "admin@tasky.dev" },
+  { label: "Fauzan (Member)", email: "fauzan@tasky.dev" },
+  { label: "Ashshidiq (Member)", email: "ashshidiq@tasky.dev" },
+];
+
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -40,7 +46,7 @@ export default function LoginPage() {
       });
 
       if (result?.error) {
-        setErrorMsg("Email atau password salah.");
+        setErrorMsg("Email atau password salah. Silakan periksa kembali.");
         toast.error("Email atau password salah.");
         return;
       }
@@ -49,7 +55,7 @@ export default function LoginPage() {
       router.push("/dashboard");
       router.refresh();
     } catch {
-      setErrorMsg("Terjadi kesalahan saat login.");
+      setErrorMsg("Terjadi kesalahan saat login. Coba beberapa saat lagi.");
     } finally {
       setIsLoading(false);
     }
@@ -60,16 +66,29 @@ export default function LoginPage() {
     await signIn("google", { callbackUrl: "/dashboard" });
   }
 
+  function fillDemoAccount(demoEmail: string) {
+    setEmail(demoEmail);
+    setPassword("Password123!");
+    setErrorMsg(null);
+  }
+
   return (
-    <main className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
-      <Card className="w-full max-w-md shadow-sm">
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background p-4">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,oklch(0.46_0.16_262/0.22),transparent_62%)]"
+      />
+
+      <Card className="t-panel-in t-surface relative w-full max-w-md border">
         <CardHeader className="space-y-2 text-center">
-          <div className="mx-auto flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <CheckSquare className="size-5" />
+          <div className="mx-auto flex size-11 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
+            <CheckSquare className="size-5" strokeWidth={2.25} />
           </div>
-          <CardTitle className="text-xl">Masuk ke Tasky</CardTitle>
+          <CardTitle className="text-xl tracking-tight">
+            Masuk ke Tasky
+          </CardTitle>
           <CardDescription>
-            Kelola proyek dan tugas tim dengan aman dan terstruktur
+            Kelola proyek, anggota tim, dan progres tugas secara terstruktur
           </CardDescription>
         </CardHeader>
 
@@ -77,7 +96,7 @@ export default function LoginPage() {
           <Button
             type="button"
             variant="outline"
-            className="w-full"
+            className="t-pressable w-full bg-card"
             onClick={handleGoogleLogin}
             disabled={isGoogleLoading || isLoading}
           >
@@ -120,7 +139,10 @@ export default function LoginPage() {
 
           <form onSubmit={handleCredentialsLogin} className="space-y-3">
             {errorMsg && (
-              <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              <div
+                role="alert"
+                className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              >
                 {errorMsg}
               </div>
             )}
@@ -153,7 +175,7 @@ export default function LoginPage() {
 
             <Button
               type="submit"
-              className="w-full"
+              className="t-pressable w-full"
               disabled={isLoading || isGoogleLoading}
             >
               {isLoading && <Loader2 className="mr-2 size-4 animate-spin" />}
@@ -161,17 +183,25 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          <div className="rounded-md bg-muted p-3 text-xs text-muted-foreground space-y-1">
-            <p className="font-medium text-foreground">
-              Akun Demo (Password: Password123!)
-            </p>
-            <p>
-              Admin: <code className="text-foreground">admin@tasky.dev</code>
-            </p>
-            <p>
-              Member: <code className="text-foreground">fauzan@tasky.dev</code>{" "}
-              / <code className="text-foreground">ashshidiq@tasky.dev</code>
-            </p>
+          <div className="rounded-lg border bg-muted/60 p-3 text-xs space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-medium text-foreground">Akun Demo</span>
+              <code className="rounded bg-background px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                Password123!
+              </code>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {DEMO_ACCOUNTS.map((acc) => (
+                <button
+                  key={acc.email}
+                  type="button"
+                  onClick={() => fillDemoAccount(acc.email)}
+                  className="t-pressable rounded-md border bg-card px-2 py-1 text-[11px] font-medium text-foreground hover:border-primary/40 hover:bg-accent hover:text-accent-foreground"
+                >
+                  {acc.label}
+                </button>
+              ))}
+            </div>
           </div>
         </CardContent>
 

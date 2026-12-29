@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { io } from "next/cache";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import type { Role } from "@/generated/prisma/client";
@@ -15,6 +16,7 @@ type AuthSuccess<T> = { ok: true } & T;
 type AuthFailure = { ok: false; response: NextResponse };
 
 export async function getCurrentUser(): Promise<AuthUser | null> {
+  await io();
   const session = await auth();
   if (!session?.user?.id) return null;
 

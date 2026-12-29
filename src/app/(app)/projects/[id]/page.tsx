@@ -17,6 +17,7 @@ import {
   Paperclip,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
   Table as TableIcon,
   Trash2,
@@ -25,9 +26,16 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Table,
   TableBody,
@@ -56,25 +64,55 @@ type ProjectDetail = {
   members: ProjectMemberItem[];
 };
 
-const COLUMNS: { status: TaskStatus; label: string; accent: string }[] = [
-  { status: "TODO", label: "To Do", accent: "bg-slate-500" },
-  { status: "IN_PROGRESS", label: "In Progress", accent: "bg-amber-500" },
-  { status: "DONE", label: "Done", accent: "bg-emerald-500" },
+const COLUMNS: {
+  status: TaskStatus;
+  label: string;
+  dotClass: string;
+  pillClass: string;
+}[] = [
+  {
+    status: "TODO",
+    label: "To Do",
+    dotClass: "bg-status-todo",
+    pillClass: "bg-status-todo-bg text-status-todo",
+  },
+  {
+    status: "IN_PROGRESS",
+    label: "In Progress",
+    dotClass: "bg-status-progress",
+    pillClass: "bg-status-progress-bg text-status-progress",
+  },
+  {
+    status: "DONE",
+    label: "Done",
+    dotClass: "bg-status-done",
+    pillClass: "bg-status-done-bg text-status-done",
+  },
 ];
 
-const PRIORITY_STYLE: Record<
-  TaskPriority,
-  { label: string; variant: "secondary" | "outline" | "destructive" }
-> = {
-  LOW: { label: "Low", variant: "secondary" },
-  MEDIUM: { label: "Medium", variant: "outline" },
-  HIGH: { label: "High", variant: "destructive" },
-};
+const PRIORITY_STYLE: Record<TaskPriority, { label: string; className: string }> =
+  {
+    LOW: {
+      label: "Low",
+      className: "bg-priority-low-bg text-priority-low",
+    },
+    MEDIUM: {
+      label: "Medium",
+      className: "bg-priority-medium-bg text-priority-medium",
+    },
+    HIGH: {
+      label: "High",
+      className: "bg-priority-high-bg text-priority-high",
+    },
+  };
 
-const STATUS_LABEL: Record<TaskStatus, string> = {
-  TODO: "To Do",
-  IN_PROGRESS: "In Progress",
-  DONE: "Done",
+const STATUS_STYLE: Record<TaskStatus, { label: string; className: string }> = {
+  TODO: { label: "To Do", className: "bg-status-todo-bg text-status-todo" },
+  IN_PROGRESS: {
+    label: "In Progress",
+    className: "bg-status-progress-bg text-status-progress",
+  },
+  DONE: { label: "Done", className: "bg-status-done-bg text-status-done" },
 };
 
 export default function ProjectDetailPage() {
@@ -90,18 +128,33 @@ export default function ProjectDetailPage() {
   const [isLoadingTasks, setIsLoadingTasks] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Search & Filter state
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [assigneeFilter, setAssigneeFilter] = useState<string>("ALL");
   const [viewMode, setViewMode] = useState<"board" | "table">("board");
 
-  // Modal state
   const [membersOpen, setMembersOpen] = useState(false);
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
   const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
+
+  // Destructive confirmation modals (better-writing: verb+object, explicit consequence)
+  const [confirmDeleteProjectOpen, setConfirmDeleteProjectOpen] = useState(false);
   const [isDeletingProject, setIsDeletingProject] = useState(false);
+  const [taskPendingDelete, setTaskPendingDelete] = useState<TaskItem | null>(
+    null
+  );
+
+  const hasActiveFilter =
+    Boolean(search.trim()) ||
+    statusFilter !== "ALL" ||
+    assigneeFilter !== "ALL";
+
+  function resetFilters() {
+    setSearch("");
+    setStatusFilter("ALL");
+    setAssigneeFilter("ALL");
+  }
 
   const fetchProject = useCallback(async () => {
     setIsLoadingProject(true);
@@ -118,7 +171,7 @@ export default function ProjectDetailPage() {
       setIsOwnerOrAdmin(Boolean(data.isOwnerOrAdmin));
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Gagal memuat detail project",
+        err instanceof Error ? err.message : "Gagal memuat detail project"
       );
     } finally {
       setIsLoadingProject(false);
@@ -135,7 +188,7 @@ export default function ProjectDetailPage() {
 
       const res = await fetch(
         `/api/projects/${projectId}/tasks?${query.toString()}`,
-        { cache: "no-store" },
+        { cache: "no-store" }
       );
       const data = await res.json();
       if (!res.ok) {
@@ -173,45 +226,39 @@ export default function ProjectDetailPage() {
         toast.error(data.error ?? "Gagal mengubah status task");
         return;
       }
-      toast.success(`Status diubah ke ${STATUS_LABEL[nextStatus]}`);
+      toast.success(`Status diubah ke ${STATUS_STYLE[nextStatus].label}`);
       await fetchTasks();
     } catch {
-      toast.error("Terjadi kesalahan jaringan");
+      toast.error("Tidak dapat menghubungi server. Periksa koneksi Anda.");
     } finally {
       setUpdatingTaskId(null);
     }
   }
 
-  async function handleDeleteTask(taskId: string, taskTitle: string) {
-    if (!window.confirm(`Hapus task "${taskTitle}"?`)) return;
-
-    setUpdatingTaskId(taskId);
+  async function confirmDeleteTask() {
+    if (!taskPendingDelete) return;
+    const target = taskPendingDelete;
+    setUpdatingTaskId(target.id);
     try {
-      const res = await fetch(`/api/tasks/${taskId}`, { method: "DELETE" });
+      const res = await fetch(`/api/tasks/${target.id}`, { method: "DELETE" });
       const data = await res.json();
       if (!res.ok) {
         toast.error(data.error ?? "Gagal menghapus task");
         return;
       }
-      toast.success("Task berhasil dihapus");
+      toast.success("Task dihapus");
+      setTaskPendingDelete(null);
+      window.dispatchEvent(new Event("tasky:projects-changed"));
       await fetchTasks();
     } catch {
-      toast.error("Terjadi kesalahan jaringan");
+      toast.error("Tidak dapat menghubungi server. Periksa koneksi Anda.");
     } finally {
       setUpdatingTaskId(null);
     }
   }
 
-  async function handleDeleteProject() {
+  async function confirmDeleteProject() {
     if (!project) return;
-    if (
-      !window.confirm(
-        `Yakin ingin menghapus project "${project.name}" beserta seluruh task di dalamnya?`,
-      )
-    ) {
-      return;
-    }
-
     setIsDeletingProject(true);
     try {
       const res = await fetch(`/api/projects/${projectId}`, {
@@ -222,11 +269,13 @@ export default function ProjectDetailPage() {
         toast.error(data.error ?? "Gagal menghapus project");
         return;
       }
-      toast.success("Project berhasil dihapus");
+      toast.success("Project dihapus");
+      setConfirmDeleteProjectOpen(false);
+      window.dispatchEvent(new Event("tasky:projects-changed"));
       router.push("/dashboard");
       router.refresh();
     } catch {
-      toast.error("Terjadi kesalahan jaringan");
+      toast.error("Tidak dapat menghubungi server. Periksa koneksi Anda.");
     } finally {
       setIsDeletingProject(false);
     }
@@ -264,23 +313,23 @@ export default function ProjectDetailPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="t-panel-in space-y-6">
       {/* Header */}
       <div className="space-y-3">
         <Link
           href="/dashboard"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+          className="t-arrow-nudge inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
         >
-          <ArrowLeft className="size-3.5" />
+          <ArrowLeft className="t-arrow-left size-3.5" />
           Kembali ke Dashboard
         </Link>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-1">
-            <h1 className="text-2xl font-bold tracking-tight">
+          <div className="min-w-0 space-y-1">
+            <h1 className="text-2xl font-bold tracking-tight text-balance">
               {project.name}
             </h1>
-            <p className="text-sm text-muted-foreground">
+            <p className="max-w-2xl text-sm text-muted-foreground text-pretty">
               {project.description || "Tidak ada deskripsi project."}
             </p>
             <p className="text-xs text-muted-foreground">
@@ -295,52 +344,52 @@ export default function ProjectDetailPage() {
             <Button
               variant="outline"
               size="sm"
+              className="t-pressable bg-card tabular-nums"
               onClick={() => setMembersOpen(true)}
             >
-              <Users className="size-4" />
-              Anggota ({project.members.length})
-            </Button>
-
-            <Button
-              size="sm"
-              onClick={() => {
-                setEditingTask(null);
-                setTaskDialogOpen(true);
-              }}
-            >
-              <Plus className="size-4" />
-              Tambah Task
+              <Users className="size-4" strokeWidth={1.75} />
+              Kelola anggota ({project.members.length})
             </Button>
 
             {isOwnerOrAdmin && (
               <Button
                 variant="destructive"
                 size="sm"
-                onClick={handleDeleteProject}
+                className="t-pressable"
+                onClick={() => setConfirmDeleteProjectOpen(true)}
                 disabled={isDeletingProject}
               >
-                {isDeletingProject ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <Trash2 className="size-4" />
-                )}
-                Hapus Project
+                <Trash2 className="size-4" strokeWidth={1.75} />
+                Hapus project
               </Button>
             )}
+
+            <Button
+              size="sm"
+              className="t-pressable"
+              onClick={() => {
+                setEditingTask(null);
+                setTaskDialogOpen(true);
+              }}
+            >
+              <Plus className="size-4" strokeWidth={2} />
+              Tambah task
+            </Button>
           </div>
         </div>
       </div>
 
-      {/* Search, Filter & View Toggle */}
-      <div className="flex flex-col gap-3 rounded-xl border bg-background p-3 md:flex-row md:items-center md:justify-between">
+      {/* Search, Filter & Segmented View Toggle */}
+      <div className="t-surface flex flex-col gap-3 rounded-xl border bg-card p-3 md:flex-row md:items-center md:justify-between">
         <div className="flex flex-1 flex-col gap-2 sm:flex-row">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              placeholder="Cari judul atau deskripsi task..."
+              aria-label="Cari judul atau deskripsi task"
+              placeholder="Contoh: Wireframe landing page"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="pl-8"
+              className="ps-8"
             />
           </div>
 
@@ -348,7 +397,7 @@ export default function ProjectDetailPage() {
             aria-label="Filter Status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-8 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring"
+            className="h-8 rounded-lg border border-input bg-background px-2.5 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
           >
             <option value="ALL">Semua Status</option>
             <option value="TODO">To Do</option>
@@ -360,7 +409,7 @@ export default function ProjectDetailPage() {
             aria-label="Filter Assignee"
             value={assigneeFilter}
             onChange={(e) => setAssigneeFilter(e.target.value)}
-            className="h-8 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring"
+            className="h-8 rounded-lg border border-input bg-background px-2.5 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
           >
             <option value="ALL">Semua Assignee</option>
             {project.members.map((m) => (
@@ -369,30 +418,79 @@ export default function ProjectDetailPage() {
               </option>
             ))}
           </select>
+
+          {hasActiveFilter && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="t-pressable shrink-0 text-muted-foreground"
+              onClick={resetFilters}
+            >
+              <RotateCcw className="size-3.5" />
+              Reset filter
+            </Button>
+          )}
         </div>
 
-        <div className="flex items-center gap-1 self-end md:self-auto">
-          <Button
-            variant={viewMode === "board" ? "default" : "outline"}
-            size="sm"
+        <div
+          role="group"
+          aria-label="Mode tampilan task"
+          className="inline-flex items-center gap-1 self-end rounded-lg bg-muted p-1 md:self-auto"
+        >
+          <button
+            type="button"
+            aria-pressed={viewMode === "board"}
             onClick={() => setViewMode("board")}
+            className={`t-pressable inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium ${
+              viewMode === "board"
+                ? "bg-card text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
           >
-            <Kanban className="size-4" />
+            <Kanban className="size-3.5" />
             Board
-          </Button>
-          <Button
-            variant={viewMode === "table" ? "default" : "outline"}
-            size="sm"
+          </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === "table"}
             onClick={() => setViewMode("table")}
+            className={`t-pressable inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium ${
+              viewMode === "table"
+                ? "bg-card text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
           >
-            <TableIcon className="size-4" />
+            <TableIcon className="size-3.5" />
             Tabel
-          </Button>
+          </button>
         </div>
       </div>
 
-      {/* Task Content */}
-      {isLoadingTasks ? (
+      {/* Filtered Empty State (better-writing: names query & offers Clear filters) */}
+      {!isLoadingTasks && tasks.length === 0 && hasActiveFilter ? (
+        <Card className="t-surface bg-card">
+          <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
+            <p className="font-medium">
+              {search.trim()
+                ? `Tidak ada task untuk "${search.trim()}"`
+                : "Tidak ada task yang sesuai filter"}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              Ubah kata kunci pencarian atau reset filter untuk melihat seluruh task.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="t-pressable"
+              onClick={resetFilters}
+            >
+              <RotateCcw className="size-3.5" />
+              Reset filter
+            </Button>
+          </CardContent>
+        </Card>
+      ) : isLoadingTasks ? (
         <div className="grid gap-4 md:grid-cols-3">
           {[1, 2, 3].map((i) => (
             <Skeleton key={i} className="h-64 w-full rounded-xl" />
@@ -405,19 +503,25 @@ export default function ProjectDetailPage() {
             return (
               <div
                 key={col.status}
-                className="flex flex-col gap-3 rounded-xl border bg-muted/40 p-3"
+                className="flex min-w-0 flex-col gap-3 rounded-xl border bg-muted p-3"
               >
                 <div className="flex items-center justify-between px-1">
                   <div className="flex items-center gap-2">
-                    <span className={`size-2.5 rounded-full ${col.accent}`} />
-                    <h2 className="text-sm font-semibold">{col.label}</h2>
+                    <span className={`size-2.5 rounded-full ${col.dotClass}`} />
+                    <h2 className="text-sm font-semibold tracking-tight">
+                      {col.label}
+                    </h2>
                   </div>
-                  <Badge variant="secondary">{colTasks.length}</Badge>
+                  <span
+                    className={`rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums ${col.pillClass}`}
+                  >
+                    {colTasks.length}
+                  </span>
                 </div>
 
                 {colTasks.length === 0 ? (
-                  <div className="rounded-lg border border-dashed py-8 text-center text-xs text-muted-foreground">
-                    Tidak ada task di {col.label}
+                  <div className="rounded-lg border border-dashed bg-card/35 py-8 text-center text-xs text-muted-foreground">
+                    Belum ada task di {col.label}
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -425,16 +529,18 @@ export default function ProjectDetailPage() {
                       const isBusy = updatingTaskId === task.id;
                       const prio = PRIORITY_STYLE[task.priority];
                       return (
-                        <Card key={task.id} className="shadow-xs">
+                        <Card
+                          key={task.id}
+                          className="t-surface t-card-interactive rounded-lg bg-card"
+                        >
                           <CardHeader className="space-y-1.5 pb-2">
                             <div className="flex items-start justify-between gap-2">
-                              <Badge
-                                variant={prio.variant}
-                                className="text-[10px]"
+                              <span
+                                className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase ${prio.className}`}
                               >
                                 {prio.label}
-                              </Badge>
-                              <div className="flex items-center gap-1">
+                              </span>
+                              <div className="flex items-center gap-0.5">
                                 <Button
                                   variant="ghost"
                                   size="icon-xs"
@@ -442,42 +548,42 @@ export default function ProjectDetailPage() {
                                     setEditingTask(task);
                                     setTaskDialogOpen(true);
                                   }}
-                                  aria-label="Edit task"
+                                  aria-label={`Edit task ${task.title}`}
                                 >
                                   <Pencil className="size-3.5" />
                                 </Button>
                                 <Button
                                   variant="ghost"
                                   size="icon-xs"
-                                  onClick={() =>
-                                    handleDeleteTask(task.id, task.title)
-                                  }
+                                  onClick={() => setTaskPendingDelete(task)}
                                   disabled={isBusy}
-                                  aria-label="Hapus task"
+                                  aria-label={`Hapus task ${task.title}`}
                                 >
                                   <Trash2 className="size-3.5 text-destructive" />
                                 </Button>
                               </div>
                             </div>
-                            <CardTitle className="text-sm leading-snug">
+                            <CardTitle className="text-sm leading-snug tracking-tight">
                               {task.title}
                             </CardTitle>
                           </CardHeader>
 
                           <CardContent className="space-y-3 text-xs">
-                            <p className="line-clamp-2 text-muted-foreground">
+                            <p className="line-clamp-2 leading-relaxed text-muted-foreground text-pretty">
                               {task.description}
                             </p>
 
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
-                              <span className="inline-flex items-center gap-1">
-                                <User className="size-3.5" />
-                                {task.assignee?.name ??
-                                  task.assignee?.email ??
-                                  "Belum ditugaskan"}
+                              <span className="inline-flex min-w-0 items-center gap-1">
+                                <User className="size-3.5 shrink-0" strokeWidth={1.75} />
+                                <span className="truncate">
+                                  {task.assignee?.name ??
+                                    task.assignee?.email ??
+                                    "Belum ditugaskan"}
+                                </span>
                               </span>
-                              <span className="inline-flex items-center gap-1">
-                                <Calendar className="size-3.5" />
+                              <span className="inline-flex shrink-0 items-center gap-1 tabular-nums">
+                                <Calendar className="size-3.5 shrink-0" strokeWidth={1.75} />
                                 {format(new Date(task.dueDate), "d MMM yyyy", {
                                   locale: idLocale,
                                 })}
@@ -490,15 +596,16 @@ export default function ProjectDetailPage() {
                                   <a
                                     key={att.id}
                                     href={`/api/attachments/${att.id}`}
-                                    className="flex items-center justify-between rounded bg-muted/60 px-2 py-1 text-[11px] hover:bg-muted"
+                                    title={att.fileName}
+                                    className="t-pressable flex items-center justify-between gap-2 rounded-md bg-muted px-2 py-1 text-[11px] hover:bg-accent hover:text-accent-foreground"
                                   >
-                                    <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                                    <span className="inline-flex min-w-0 items-center gap-1">
                                       <Paperclip className="size-3 shrink-0" />
                                       <span className="truncate">
                                         {att.fileName}
                                       </span>
                                     </span>
-                                    <Download className="size-3 shrink-0 text-muted-foreground" />
+                                    <Download className="size-3 shrink-0 opacity-70" />
                                   </a>
                                 ))}
                               </div>
@@ -510,14 +617,14 @@ export default function ProjectDetailPage() {
                                 <Button
                                   variant="outline"
                                   size="xs"
-                                  className="w-full"
+                                  className="t-pressable t-arrow-nudge w-full bg-background/40"
                                   disabled={isBusy}
                                   onClick={() =>
                                     handleStatusChange(task.id, "IN_PROGRESS")
                                   }
                                 >
-                                  Mulai Kerjakan
-                                  <ArrowRight className="size-3" />
+                                  Mulai kerjakan
+                                  <ArrowRight className="t-arrow-right size-3" />
                                 </Button>
                               )}
 
@@ -526,24 +633,26 @@ export default function ProjectDetailPage() {
                                   <Button
                                     variant="ghost"
                                     size="xs"
+                                    className="t-pressable t-arrow-nudge"
                                     disabled={isBusy}
                                     onClick={() =>
                                       handleStatusChange(task.id, "TODO")
                                     }
                                   >
-                                    <ArrowLeft className="size-3" />
+                                    <ArrowLeft className="t-arrow-left size-3" />
                                     To Do
                                   </Button>
                                   <Button
                                     variant="default"
                                     size="xs"
+                                    className="t-pressable t-arrow-nudge"
                                     disabled={isBusy}
                                     onClick={() =>
                                       handleStatusChange(task.id, "DONE")
                                     }
                                   >
-                                    Selesai
-                                    <ArrowRight className="size-3" />
+                                    Tandai selesai
+                                    <ArrowRight className="t-arrow-right size-3" />
                                   </Button>
                                 </>
                               )}
@@ -552,13 +661,13 @@ export default function ProjectDetailPage() {
                                 <Button
                                   variant="ghost"
                                   size="xs"
-                                  className="w-full"
+                                  className="t-pressable t-arrow-nudge w-full"
                                   disabled={isBusy}
                                   onClick={() =>
                                     handleStatusChange(task.id, "IN_PROGRESS")
                                   }
                                 >
-                                  <ArrowLeft className="size-3" />
+                                  <ArrowLeft className="t-arrow-left size-3" />
                                   Kembalikan ke In Progress
                                 </Button>
                               )}
@@ -575,14 +684,19 @@ export default function ProjectDetailPage() {
         </div>
       ) : (
         /* Table View */
-        <Card>
+        <Card className="t-surface bg-card">
           <CardContent className="p-0">
             {tasks.length === 0 ? (
               <div className="py-12 text-center text-sm text-muted-foreground">
-                Tidak ada task yang cocok dengan filter saat ini.
+                Belum ada task pada project ini.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div
+                className="overflow-x-auto"
+                tabIndex={0}
+                role="region"
+                aria-label="Tabel daftar task"
+              >
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -602,26 +716,28 @@ export default function ProjectDetailPage() {
                           {task.title}
                         </TableCell>
                         <TableCell>
-                          <Badge variant="outline">
-                            {STATUS_LABEL[task.status]}
-                          </Badge>
+                          <span
+                            className={`inline-flex rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap ${STATUS_STYLE[task.status].className}`}
+                          >
+                            {STATUS_STYLE[task.status].label}
+                          </span>
                         </TableCell>
                         <TableCell>
-                          <Badge
-                            variant={PRIORITY_STYLE[task.priority].variant}
+                          <span
+                            className={`inline-flex rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap ${PRIORITY_STYLE[task.priority].className}`}
                           >
                             {PRIORITY_STYLE[task.priority].label}
-                          </Badge>
+                          </span>
                         </TableCell>
                         <TableCell className="text-xs">
-                          {task.assignee?.name ?? task.assignee?.email ?? "-"}
+                          {task.assignee?.name ?? task.assignee?.email ?? "–"}
                         </TableCell>
-                        <TableCell className="text-xs">
+                        <TableCell className="text-xs tabular-nums whitespace-nowrap">
                           {format(new Date(task.dueDate), "d MMM yyyy", {
                             locale: idLocale,
                           })}
                         </TableCell>
-                        <TableCell className="text-xs">
+                        <TableCell className="text-xs tabular-nums">
                           {task.attachments.length} file
                         </TableCell>
                         <TableCell className="text-right">
@@ -629,6 +745,7 @@ export default function ProjectDetailPage() {
                             <Button
                               variant="ghost"
                               size="icon-xs"
+                              aria-label={`Edit task ${task.title}`}
                               onClick={() => {
                                 setEditingTask(task);
                                 setTaskDialogOpen(true);
@@ -639,9 +756,8 @@ export default function ProjectDetailPage() {
                             <Button
                               variant="ghost"
                               size="icon-xs"
-                              onClick={() =>
-                                handleDeleteTask(task.id, task.title)
-                              }
+                              aria-label={`Hapus task ${task.title}`}
+                              onClick={() => setTaskPendingDelete(task)}
                             >
                               <Trash2 className="size-3.5 text-destructive" />
                             </Button>
@@ -676,6 +792,84 @@ export default function ProjectDetailPage() {
         editingTask={editingTask}
         onSaved={fetchTasks}
       />
+
+      {/* Konfirmasi Hapus Task */}
+      <Dialog
+        open={Boolean(taskPendingDelete)}
+        onOpenChange={(open) => {
+          if (!open) setTaskPendingDelete(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Hapus task &ldquo;{taskPendingDelete?.title}&rdquo;?</DialogTitle>
+            <DialogDescription>
+              Task ini beserta {taskPendingDelete?.attachments.length ?? 0} file
+              lampirannya akan dihapus permanen dan tidak dapat dipulihkan.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setTaskPendingDelete(null)}
+              disabled={Boolean(updatingTaskId)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              className="t-pressable"
+              onClick={confirmDeleteTask}
+              disabled={Boolean(updatingTaskId)}
+            >
+              {updatingTaskId && (
+                <Loader2 className="mr-2 size-4 animate-spin" />
+              )}
+              Hapus task
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Konfirmasi Hapus Project */}
+      <Dialog
+        open={confirmDeleteProjectOpen}
+        onOpenChange={setConfirmDeleteProjectOpen}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Hapus project &ldquo;{project.name}&rdquo;?</DialogTitle>
+            <DialogDescription>
+              Seluruh task, riwayat progres, dan file lampiran pada project ini
+              akan dihapus permanen dan tidak dapat dipulihkan.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setConfirmDeleteProjectOpen(false)}
+              disabled={isDeletingProject}
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              className="t-pressable"
+              onClick={confirmDeleteProject}
+              disabled={isDeletingProject}
+            >
+              {isDeletingProject && (
+                <Loader2 className="mr-2 size-4 animate-spin" />
+              )}
+              Hapus project
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

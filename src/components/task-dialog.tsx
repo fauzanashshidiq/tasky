@@ -2,7 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Download, Loader2, Paperclip, Trash2, Upload } from "lucide-react";
+import {
+  Download,
+  Loader2,
+  Paperclip,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -82,12 +88,12 @@ export function TaskDialog({
   onSaved,
 }: TaskDialogProps) {
   const isEdit = Boolean(editingTask);
-  const today = getTodayDateString();
 
+  const [today, setToday] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [assigneeId, setAssigneeId] = useState("");
-  const [dueDate, setDueDate] = useState(today);
+  const [dueDate, setDueDate] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("MEDIUM");
   const [file, setFile] = useState<File | null>(null);
 
@@ -96,6 +102,9 @@ export function TaskDialog({
   const [isUploading, setIsUploading] = useState(false);
 
   useEffect(() => {
+    const currentToday = getTodayDateString();
+    setToday(currentToday);
+
     if (editingTask) {
       setTitle(editingTask.title);
       setDescription(editingTask.description);
@@ -108,12 +117,12 @@ export function TaskDialog({
       setTitle("");
       setDescription("");
       setAssigneeId(members[0]?.user.id ?? "");
-      setDueDate(today);
+      setDueDate(currentToday);
       setPriority("MEDIUM");
       setAttachments([]);
       setFile(null);
     }
-  }, [editingTask, members, open, today]);
+  }, [editingTask, members, open]);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -135,13 +144,11 @@ export function TaskDialog({
         const data = await res.json();
         if (!res.ok) {
           toast.error(
-            data.details?.[0]?.message ??
-              data.error ??
-              "Gagal memperbarui task",
+            data.details?.[0]?.message ?? data.error ?? "Gagal memperbarui task"
           );
           return;
         }
-        toast.success("Task berhasil diperbarui");
+        toast.success("Perubahan task disimpan");
       } else {
         const formData = new FormData();
         formData.append("title", title);
@@ -160,17 +167,18 @@ export function TaskDialog({
         const data = await res.json();
         if (!res.ok) {
           toast.error(
-            data.details?.[0]?.message ?? data.error ?? "Gagal membuat task",
+            data.details?.[0]?.message ?? data.error ?? "Gagal membuat task"
           );
           return;
         }
-        toast.success("Task berhasil dibuat");
+        toast.success("Task dibuat");
+        window.dispatchEvent(new Event("tasky:projects-changed"));
       }
 
       onOpenChange(false);
       await onSaved();
     } catch {
-      toast.error("Terjadi kesalahan jaringan");
+      toast.error("Tidak dapat menghubungi server. Periksa koneksi Anda.");
     } finally {
       setIsSubmitting(false);
     }
@@ -197,10 +205,10 @@ export function TaskDialog({
       }
 
       setAttachments((prev) => [data.attachment, ...prev]);
-      toast.success("Lampiran berhasil diunggah");
+      toast.success("Lampiran diunggah");
       await onSaved();
     } catch {
-      toast.error("Terjadi kesalahan saat mengunggah file");
+      toast.error("Tidak dapat mengunggah file. Periksa koneksi Anda.");
     } finally {
       setIsUploading(false);
       e.target.value = "";
@@ -221,13 +229,13 @@ export function TaskDialog({
       toast.success("Lampiran dihapus");
       await onSaved();
     } catch {
-      toast.error("Terjadi kesalahan jaringan");
+      toast.error("Tidak dapat menghapus lampiran. Periksa koneksi Anda.");
     }
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-y-auto overscroll-contain sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{isEdit ? "Edit Task" : "Tambah Task Baru"}</DialogTitle>
           <DialogDescription>
@@ -254,7 +262,7 @@ export function TaskDialog({
             <Label htmlFor="task-desc">Deskripsi</Label>
             <Textarea
               id="task-desc"
-              placeholder="Jelaskan detail pekerjaan atau kriteria selesai..."
+              placeholder="Rincian pekerjaan dan kriteria selesai…"
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -271,7 +279,7 @@ export function TaskDialog({
                 value={assigneeId}
                 onChange={(e) => setAssigneeId(e.target.value)}
                 required
-                className="flex h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="flex h-8 w-full rounded-lg border border-input bg-card px-2.5 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
               >
                 {members.map((m) => (
                   <option key={m.user.id} value={m.user.id}>
@@ -288,7 +296,7 @@ export function TaskDialog({
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TaskPriority)}
                 required
-                className="flex h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="flex h-8 w-full rounded-lg border border-input bg-card px-2.5 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
               >
                 <option value="LOW">Low</option>
                 <option value="MEDIUM">Medium</option>
@@ -302,7 +310,7 @@ export function TaskDialog({
             <Input
               id="task-due"
               type="date"
-              min={today}
+              min={today || undefined}
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
               required
@@ -324,13 +332,13 @@ export function TaskDialog({
           )}
 
           {isEdit && (
-            <div className="space-y-2 rounded-lg border p-3">
+            <div className="space-y-2 rounded-lg border bg-background/40 p-3">
               <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium">
-                  <Paperclip className="size-3.5" />
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium tabular-nums">
+                  <Paperclip className="size-3.5 shrink-0" />
                   Lampiran ({attachments.length})
                 </span>
-                <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted">
+                <label className="t-pressable inline-flex cursor-pointer items-center gap-1 rounded-md border bg-card px-2.5 py-1 text-xs font-medium hover:bg-secondary">
                   {isUploading ? (
                     <Loader2 className="size-3.5 animate-spin" />
                   ) : (
@@ -349,33 +357,37 @@ export function TaskDialog({
 
               {attachments.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  Belum ada lampiran (PDF, PNG, JPG, DOCX maks 2 MB).
+                  Belum ada lampiran. Format didukung: PDF, PNG, JPG, DOCX (maks 2 MB).
                 </p>
               ) : (
                 <div className="space-y-1.5">
                   {attachments.map((att) => (
                     <div
                       key={att.id}
-                      className="flex items-center justify-between rounded-md bg-muted/60 px-2.5 py-1.5 text-xs"
+                      className="flex items-center justify-between gap-2 rounded-md bg-card px-2.5 py-1.5 text-xs"
                     >
                       <div className="min-w-0">
-                        <p className="truncate font-medium">{att.fileName}</p>
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="truncate font-medium" title={att.fileName}>
+                          {att.fileName}
+                        </p>
+                        <p className="text-[11px] tabular-nums text-muted-foreground">
                           {formatBytes(att.fileSize)}
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
                         <a
                           href={`/api/attachments/${att.id}`}
-                          className="inline-flex size-7 items-center justify-center rounded-md hover:bg-background"
-                          title="Unduh file"
+                          className="inline-flex size-7 items-center justify-center rounded-md hover:bg-secondary"
+                          aria-label={`Unduh lampiran ${att.fileName}`}
+                          title="Unduh lampiran"
                         >
                           <Download className="size-3.5" />
                         </a>
                         <button
                           type="button"
                           onClick={() => handleDeleteAttachment(att.id)}
-                          className="inline-flex size-7 items-center justify-center rounded-md text-destructive hover:bg-background"
+                          className="inline-flex size-7 items-center justify-center rounded-md text-destructive hover:bg-destructive/15"
+                          aria-label={`Hapus lampiran ${att.fileName}`}
                           title="Hapus lampiran"
                         >
                           <Trash2 className="size-3.5" />
@@ -397,9 +409,9 @@ export function TaskDialog({
             >
               Batal
             </Button>
-            <Button type="submit" disabled={isSubmitting}>
+            <Button type="submit" className="t-pressable" disabled={isSubmitting}>
               {isSubmitting && <Loader2 className="mr-2 size-4 animate-spin" />}
-              {isEdit ? "Simpan Perubahan" : "Buat Task"}
+              {isEdit ? "Simpan perubahan" : "Buat task"}
             </Button>
           </DialogFooter>
         </form>
